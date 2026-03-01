@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="投資追蹤">
+    <link rel="apple-touch-icon" href="https://cdn-icons-png.flaticon.com/512/2452/2452243.png">
+
+    <title>投資組合追蹤 - iOS 版</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.0.0"></script>
+    
+    <style>
+        :root {
+            --bg-color: #f2f2f7;
+            --card-bg: #ffffff;
+            --primary: #007aff;
+            --up: #ff3b30;
+            --down: #34c759;
+            --text: #1c1c1e;
+            --radius: 12px;
+        }
+
+        * { -webkit-tap-highlight-color: transparent; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; background: var(--bg-color); color: var(--text); padding: 15px; margin: 0; padding-top: env(safe-area-inset-top); }
+        .container { max-width: 600px; margin: auto; }
+
+        /* 數據卡片 */
+        .dashboard-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 20px; }
+        .stat-card { background: var(--card-bg); padding: 15px; border-radius: var(--radius); box-shadow: 0 2px 8px rgba(0,0,0,0.05); border-top: 4px solid #ccc; }
+        .full-card { grid-column: span 2; border-top-color: var(--primary); }
+        .stat-label { font-size: 0.75rem; color: #8e8e93; font-weight: 600; margin-bottom: 4px; }
+        .stat-value { font-size: 1.4rem; font-weight: 700; }
+
+        /* 圖表區域 */
+        .chart-box { background: var(--card-bg); padding: 15px; border-radius: var(--radius); box-shadow: 0 2px 8px rgba(0,0,0,0.05); margin-bottom: 15px; }
+        .square-chart { width: 100%; height: 300px; }
+        .line-chart-box { width: 100%; height: 250px; }
+
+        /* 輸入區域 */
+        .editor-box { background: var(--card-bg); padding: 15px; border-radius: var(--radius); margin-bottom: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); }
+        .input-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+        .input-group { display: flex; flex-direction: column; gap: 4px; }
+        .input-group label { font-size: 0.75rem; font-weight: 600; color: #8e8e93; }
+        input { padding: 12px; border: 1px solid #d1d1d6; border-radius: 8px; font-size: 16px; width: 100%; background: #fbfbfd; -webkit-appearance: none; }
+        
+        .btn { padding: 14px; border-radius: 10px; cursor: pointer; font-weight: 600; border: none; font-size: 15px; width: 100%; margin-top: 8px; }
+        .btn-add { background: var(--primary); color: white; }
+        .btn-record { background: #5856d6; color: white; margin-top: 12px; }
+
+        /* 表格優化 */
+        .table-container { background: var(--card-bg); border-radius: var(--radius); overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        th { background: #f9f9fb; padding: 12px 8px; text-align: left; color: #8e8e93; border-bottom: 0.5px solid #d1d1d6; }
+        td { padding: 12px 8px; border-bottom: 0.5px solid #d1d1d6; vertical-align: middle; }
+        .up { color: var(--up) !important; font-weight: bold; }
+        .down { color: var(--down) !important; font-weight: bold; }
+        .symbol-badge { background: #e5f1ff; color: var(--primary); padding: 2px 6px; border-radius: 4px; font-weight: bold; display: inline-block; margin-bottom: 2px; }
+        
+        /* 按鈕組 */
+        .action-group { display: flex; gap: 6px; }
+        .btn-action { padding: 8px 12px; border-radius: 6px; font-size: 12px; border: none; font-weight: 600; }
+        .btn-edit { background: #f2f2f7; color: var(--primary); }
+        .btn-delete { background: #fff5f5; color: var(--up); }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="dashboard-grid">
+        <div class="stat-card full-card">
+            <div class="stat-label">總資產市值</div>
+            <div class="stat-value" id="total-val">$0.00</div>
+        </div>
+        <div class="stat-card" id="profit-card">
+            <div class="stat-label">總帳面損益</div>
+            <div class="stat-value" id="total-profit" style="font-size: 1.2rem;">$0.00</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">最後更新</div>
+            <div class="stat-value" id="update-time" style="font-size: 0.85rem; color: #8e8e93; line-height: 1.2;">未紀錄</div>
+        </div>
+    </div>
+
+    <div class="chart-box line-chart-box">
+        <div class="stat-label">市值走勢趨勢</div>
+        <canvas id="lineChart"></canvas>
+    </div>
+
+    <div class="chart-box square-chart">
+        <div class="stat-label">持股佔比 (%)</div>
+        <canvas id="barChart"></canvas>
+    </div>
+
+    <div class="editor-box">
+        <div class="input-row">
+            <div class="input-group"><label>股票代碼</label><input type="text" id="in-symbol" placeholder="例: 2330"></div>
+            <div class="input-group"><label>股數</label><input type="number" id="in-shares" placeholder="張數/股數"></div>
+        </div>
+        <div class="input-row">
+            <div class="input-group"><label>平均成本</label><input type="number" id="in-cost" step="0.01" placeholder="0.00"></div>
+            <div class="input-group"><label>目前現價</label><input type="number" id="in-price" step="0.01" placeholder="0.00"></div>
+        </div>
+        <button class="btn btn-add" onclick="saveStock()">儲存 / 更新資料</button>
+        <button class="btn btn-record" onclick="recordHistory()">紀錄今日市值趨勢</button>
+    </div>
+
+    <div class="table-container">
+        <table>
+            <thead>
+                <tr>
+                    <th>標的資訊</th>
+                    <th>成本/現價</th>
+                    <th>損益/報酬</th>
+                    <th>操作</th>
+                </tr>
+            </thead>
+            <tbody id="table-body"></tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+    Chart.register(ChartDataLabels);
+    let portfolio = JSON.parse(localStorage.getItem('ios_v6_portfolio')) || [];
+    let historyData = JSON.parse(localStorage.getItem('ios_v6_history')) || [];
+    let lastUpdate = localStorage.getItem('ios_v6_update') || "尚未紀錄";
+    let barChart, lineChart;
+
+    const fmt = (val) => new Intl.NumberFormat('zh-TW', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(val);
+
+    function saveStock() {
+        const symbol = document.getElementById('in-symbol').value.toUpperCase().trim();
+        const shares = parseFloat(document.getElementById('in-shares').value);
+        const cost = parseFloat(document.getElementById('in-cost').value);
+        const price = parseFloat(document.getElementById('in-price').value);
+
+        if (!symbol || isNaN(shares) || isNaN(cost) || isNaN(price)) return alert("請完整填寫所有欄位");
+
+        const idx = portfolio.findIndex(s => s.symbol === symbol);
+        idx > -1 ? portfolio[idx] = { symbol, shares, cost, price } : portfolio.push({ symbol, shares, cost, price });
+        
+        clearInputs();
+        refreshUI();
+    }
+
+    function recordHistory() {
+        let totalVal = portfolio.reduce((sum, s) => sum + (s.price * s.shares), 0);
+        if(totalVal === 0) return alert("目前沒有持股數據");
+
+        const now = new Date();
+        const dateKey = `${now.getFullYear()}/${now.getMonth()+1}/${now.getDate()}`;
+        const timeStr = `${dateKey} ${now.getHours()}:${now.getMinutes().toString().padStart(2,'0')}`;
+
+        const existingIdx = historyData.findIndex(h => h.dateKey === dateKey);
+        if (existingIdx > -1) {
+            if (!confirm(`今日 (${dateKey}) 已有紀錄，要覆蓋嗎？`)) return;
+            historyData[existingIdx].value = totalVal;
+        } else {
+            historyData.push({ dateKey, value: totalVal });
+        }
+
+        lastUpdate = timeStr;
+        localStorage.setItem('ios_v6_update', lastUpdate);
+        localStorage.setItem('ios_v6_history', JSON.stringify(historyData));
+        refreshUI();
+        alert("今日紀錄已成功儲存！");
+    }
+
+    function deleteStock(sym) {
+        if (confirm(`確定要刪除 ${sym} 的持股紀錄嗎？`)) {
+            portfolio = portfolio.filter(s => s.symbol !== sym);
+            refreshUI();
+        }
+    }
+
+    function editStock(sym) {
+        const s = portfolio.find(x => x.symbol === sym);
+        if(s) {
+            document.getElementById('in-symbol').value = s.symbol;
+            document.getElementById('in-shares').value = s.shares;
+            document.getElementById('in-cost').value = s.cost;
+            document.getElementById('in-price').value = s.price;
+            window.scrollTo({ top: document.querySelector('.editor-box').offsetTop - 20, behavior: 'smooth' });
+        }
+    }
+
+    function refreshUI() {
+        localStorage.setItem('ios_v6_portfolio', JSON.stringify(portfolio));
+        const body = document.getElementById('table-body');
+        body.innerHTML = '';
+        let totalVal = 0, totalProfit = 0;
+
+        portfolio.forEach((s) => {
+            const mkt = s.price * s.shares;
+            const pft = (s.price - s.cost) * s.shares;
+            const roi = ((s.price - s.cost) / s.cost * 100).toFixed(1);
+            totalVal += mkt; totalProfit += pft;
+
+            body.innerHTML += `
+                <tr>
+                    <td><span class="symbol-badge">${s.symbol}</span><br><small style="color:#8e8e93">${s.shares.toLocaleString()}股</small></td>
+                    <td>${fmt(s.cost)}<br><span style="color:#8e8e93">${fmt(s.price)}</span></td>
+                    <td class="${pft >= 0 ? 'up' : 'down'}">${pft >= 0 ? '+' : ''}${fmt(pft)}<br>${roi}%</td>
+                    <td>
+                        <div class="action-group">
+                            <button class="btn-action btn-edit" onclick="editStock('${s.symbol}')">改</button>
+                            <button class="btn-action btn-delete" onclick="deleteStock('${s.symbol}')">刪</button>
+                        </div>
+                    </td>
+                </tr>
+            `;
+        });
+
+        document.getElementById('total-val').innerText = `$${fmt(totalVal)}`;
+        const pftEl = document.getElementById('total-profit');
+        pftEl.innerText = `$${fmt(totalProfit)}`;
+        pftEl.className = `stat-value ${totalProfit >= 0 ? 'up' : 'down'}`;
+        document.getElementById('profit-card').style.borderTopColor = totalProfit >= 0 ? 'var(--up)' : 'var(--down)';
+        document.getElementById('update-time').innerText = lastUpdate;
+
+        updateCharts(totalVal);
+    }
+
+    function updateCharts(totalVal) {
+        const barCtx = document.getElementById('barChart').getContext('2d');
+        if (barChart) barChart.destroy();
+        barChart = new Chart(barCtx, {
+            type: 'bar',
+            data: {
+                labels: portfolio.map(s => s.symbol),
+                datasets: [{ data: portfolio.map(s => totalVal > 0 ? ((s.price * s.shares / totalVal) * 100).toFixed(1) : 0), backgroundColor: '#007aff', borderRadius: 4 }]
+            },
+            options: { maintainAspectRatio: false, plugins: { legend: {display: false}, datalabels: {anchor:'end', align:'top', formatter: v=>v+'%', font:{size:10, weight:'bold'}} }, scales: { y:{display:false}, x:{grid:{display:false}} } }
+        });
+
+        const lineCtx = document.getElementById('lineChart').getContext('2d');
+        if (lineChart) lineChart.destroy();
+        lineChart = new Chart(lineCtx, {
+            type: 'line',
+            data: {
+                labels: historyData.map(h => h.dateKey),
+                datasets: [{ data: historyData.map(h => h.value), borderColor: '#5856d6', backgroundColor: 'rgba(88, 86, 214, 0.1)', tension: 0.3, fill: true, pointRadius: 4 }]
+            },
+            options: { maintainAspectRatio: false, plugins: { legend: {display: false}, datalabels: {display: false} }, scales: { x:{grid:{display:false}}, y:{ticks:{font:{size:9}}} } }
+        });
+    }
+
+    function clearInputs() { ['in-symbol', 'in-shares', 'in-cost', 'in-price'].forEach(id => document.getElementById(id).value = ''); }
+    refreshUI();
+</script>
+</body>
+</html>
